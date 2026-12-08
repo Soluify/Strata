@@ -9016,10 +9016,13 @@ int main(int argc, char** argv) {
 #endif
 #if defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
                         if (!o.draft_conf_set && strata::core::q4_opt_enabled() && !strata::qwen_defaults_026() &&
-                            ((strata::sm120_series() && strata::core::dflash2_blackwell_w8(cc_major, cc_minor, card_bytes)) ||
-                             (strata::cc_of(cc_major, cc_minor) == 86 && strata::sm86_series())) &&
                             strata::nv8211_card(false, dp.major, dp.minor, dp.name, dp.multiProcessorCount, (double) dp.totalGlobalMem, dp.integrated != 0)) {
-                            o.draft_conf = 0.35;
+                            if ((strata::sm120_series() && strata::core::dflash2_blackwell_w8(cc_major, cc_minor, card_bytes)) ||
+                                (strata::cc_of(cc_major, cc_minor) == 86 && strata::sm86_series())) {
+                                o.draft_conf = 0.35;
+                            } else if (strata::cc_of(cc_major, cc_minor) == 89 && card_bytes >= (20ull << 30)) {
+                                o.draft_conf = 0.30;
+                            }
                         }
 #endif
                         const int cap = o.draft_cap > 0 ? o.draft_cap : strata::core::dflash2_auto_cap(uma, cc_major, cc_minor, card_bytes);
