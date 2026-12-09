@@ -1,3 +1,9 @@
+> **Soluify Fork (RTX 4090 `sm_89` / 512K Context Tuning)**
+>
+> This fork of [Niko1221/Strata](https://github.com/Niko1221/Strata) (synced to `v0.2.29` / Control `0.1.78`, `3c18849d1`) stacks upstream's consolidated 8-PR opt-in performance branch (`#8860`) with `#8683`, `#8693` (AVX2 scale broadcast + `--serve` DFlash2 PLE prefetch overlap), a default `--draft-conf 0.30` for 20+ GiB Ada Lovelace cards (`sm_89`), and `--serve` support for `STRATA_DF2_OVERLAP_CTX=1` (speculative DFlash2 context overlapped with `lm_head`).
+>
+> Verified on a single headless **RTX 4090 24 GB (`sm_89`)** running **`Qwen4-35B-A3B-UD-Q4_K_XL`** at **512K (`524,288`) context** (zero quant downgrade, all `sm_89` CUDA parity suites passing): **426 to 460 tok/s** coding, **1,266 to 1,340 tok/s** Wide-64 refactoring/editing, and **214 tok/s** at **495K active context** (100% exact needle retrieval). See **[RTX4090_512K.md](RTX4090_512K.md)** for the full build flags, environment switches, and empirical expert-profile recipe.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="app/host/public/brand/strata-lockup-dark.svg">
