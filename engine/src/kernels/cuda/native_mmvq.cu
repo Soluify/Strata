@@ -4033,6 +4033,15 @@ constexpr IlRows kIlRows_89[] = {
     {14, {{0, 0, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, 1, 1}}},   // Q6_K
     {11, {{0, 0, 1, 0, 1}, {0, 1, 1, 1, 1}, {0, 1, 1, 1, 1}}},   // Q3_K
 };
+// Ada high-SM (sm_89 with 100+ SMs, e.g. RTX 4090 / RTX 6000 Ada, il_cc == 891): measured by mmvq_il_parity --bench --emit-table --pf 0,3,4;
+// 100% bitwise equal to native_mmvq across all T=1..8 and n_out classes.
+constexpr IlRows kIlRows_891[] = {
+    {23, {{0, 0, 0, 0, 0}, {0, 1, 1, 1, 0}, {0, 1, 1, 1, 1}}},   // IQ4_XS
+    {12, {{0, 0, 4, 2, 2}, {0, 1, 1, 1, 1}, {0, 1, 1, 1, 1}}},   // Q4_K
+    {13, {{0, 0, 1, 1, 0}, {0, 0, 1, 1, 0}, {0, 0, 1, 1, 0}}},   // Q5_K
+    {14, {{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 1, 1, 1}}},   // Q6_K
+    {11, {{0, 1, 1, 1, 1}, {0, 1, 2, 1, 1}, {0, 1, 2, 1, 1}}},   // Q3_K
+};
 // sm_80: read off mmvq_il_parity --bench --emit-table on a CMP 170HX (GA100, 70 SMs, HBM2e 1.5 TB/s), the same 3% rule;
 // bitwise equal to native_mmvq (the tool checks every case).
 constexpr IlRows kIlRows_80[] = {
@@ -4073,6 +4082,13 @@ constexpr IlPf kIlPf_120[] = {
 constexpr IlPf58 kIlPf58_120[] = {
     {14, {{0x00, 0x31, 0x00, 0x00, 0x00}, {0x00, 0x31, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x00, 0x00, 0x00}, {0x00, 0x01, 0x00, 0x00, 0x00}}},   // Q6_K
 };
+// sm_89 (100+ SMs, il_cc == 891): Q6_K PF3/PF4 hoisted-load table measured on RTX 4090 (128 SMs) via mmvq_il_parity --bench --emit-table --pf 0,3,4.
+constexpr IlPf kIlPf_891[] = {
+    {14, {{0x00, 0x31, 0x41, 0x41, 0x31}, {0x00, 0x41, 0x31, 0x00, 0x41}, {0x00, 0x41, 0x31, 0x31, 0x31}}},   // Q6_K
+};
+constexpr IlPf58 kIlPf58_891[] = {
+    {14, {{0x00, 0x41, 0x31, 0x31, 0x31}, {0x00, 0x41, 0x31, 0x31, 0x31}, {0x00, 0x41, 0x31, 0x41, 0x02}, {0x00, 0x41, 0x31, 0x01, 0x01}}},   // Q6_K
+};
 // Turing (sm_75): read off mmvq_il_parity --bench --emit-table on an RTX 2080 Ti 22 GB (SM 1650 MHz), the same 3% rule.
 // The plain multi-column kernels are bound by dp4a throughput on Turing from 2 columns on (IQ4_XS 2560x10240 at 4
 // columns 81.1 -> 37.4 us, the Q5_K head 1671 -> 1045 us); bitwise equal to native_mmvq.  No one-column table here:
@@ -4110,10 +4126,18 @@ constexpr IlRows58 kIlRows58_70[] = {   // V100-SXM2-16GB (200W/1020MHz, two run
     {14, {{0, 2, 2, 2, 2}, {0, 2, 2, 2, 2}, {0, 2, 2, 2, 2}, {0, 2, 2, 2, 2}}},   // Q6_K
     {11, {{0, 1, 2, 1, 1}, {1, 2, 2, 2, 2}, {1, 2, 2, 2, 2}, {1, 2, 1, 1, 1}}},   // Q3_K
 };
+constexpr IlRows58 kIlRows58_891[] = {   // Ada 100+ SMs (RTX 4090, 128 SMs); rows 4 runs as 2 at 5+ cols
+    {23, {{0, 2, 2, 1, 2}, {0, 2, 2, 1, 2}, {0, 1, 2, 1, 1}, {0, 1, 2, 1, 1}}},   // IQ4_XS
+    {12, {{0, 1, 1, 1, 1}, {0, 2, 2, 1, 1}, {0, 2, 2, 2, 2}, {0, 2, 2, 1, 1}}},   // Q4_K
+    {13, {{0, 1, 1, 1, 2}, {0, 2, 1, 1, 2}, {0, 2, 2, 2, 2}, {0, 2, 1, 1, 1}}},   // Q5_K
+    {14, {{0, 0, 1, 1, 1}, {0, 1, 2, 1, 2}, {0, 2, 1, 2, 2}, {0, 1, 1, 1, 1}}},   // Q6_K
+    {11, {{0, 2, 2, 2, 2}, {0, 0, 1, 1, 1}, {0, 0, 1, 1, 1}, {2, 1, 2, 2, 2}}},   // Q3_K
+};
 struct Il58Arch { int cc; const IlRows58* t; size_t n; };
 constexpr Il58Arch kIl58Arch[] = {
     {70, kIlRows58_70, sizeof(kIlRows58_70) / sizeof(IlRows58)},
     {80, kIlRows58_80, sizeof(kIlRows58_80) / sizeof(IlRows58)},
+    {891, kIlRows58_891, sizeof(kIlRows58_891) / sizeof(IlRows58)},
     {120, kIlRows58_120, sizeof(kIlRows58_120) / sizeof(IlRows58)},
     {1201, kIlRows58_120, sizeof(kIlRows58_120) / sizeof(IlRows58)},   // a 12.0 card with 80+ SMs (il_cc)
 };
@@ -4151,6 +4175,7 @@ constexpr Il1Arch kIl1Arch[] = {
     {61, kIl1Rows_61, sizeof(kIl1Rows_61) / sizeof(Il1Rows)},
     {86, kIl1Rows_86, sizeof(kIl1Rows_86) / sizeof(Il1Rows)},
     {89, kIl1Rows_89, sizeof(kIl1Rows_89) / sizeof(Il1Rows)},   // Ada: the RTX 4070 and 4080 agree
+    {891, kIl1Rows_89, sizeof(kIl1Rows_89) / sizeof(Il1Rows)},  // Ada 100+ SMs (RTX 4090)
 };
 bool il_env_on(const char* name) {
     const char* v = std::getenv(name);
@@ -4175,6 +4200,7 @@ constexpr IlArch kIlArch[] = {
     {80, kIlRows_80, sizeof(kIlRows_80) / sizeof(IlRows)},   // sm_80: measured on a CMP 170HX
     {86, kIlRows_86, sizeof(kIlRows_86) / sizeof(IlRows)},   // 143-dense: RTX A4000 with the real shapes (Q3_K added)
     {89, kIlRows_89, sizeof(kIlRows_89) / sizeof(IlRows)},   // Ada: the cells where an RTX 4070 and an RTX 4080 agree
+    {891, kIlRows_891, sizeof(kIlRows_891) / sizeof(IlRows)},   // Ada 100+ SMs (RTX 4090 / RTX 6000 Ada)
     // 147-verify: RTX PRO 5000 Blackwell (110 SMs).  Only 12.0 cards with 80+ SMs (il_cc's 1201) take it: the shared table
     // was measured on an RTX 5070 (48 SMs) and stays that card's
     {1201, kIlRows_120, sizeof(kIlRows_120) / sizeof(IlRows)},
@@ -4261,6 +4287,8 @@ int il_cc() {
         int sms = 0;
         if (cc[dev] == 120 && cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) == cudaSuccess && sms >= 80)
             cc[dev] = 1201;
+        else if (cc[dev] == 89 && il_89_opt_in() && cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) == cudaSuccess && sms >= 100)
+            cc[dev] = 891;
         // STRATA_MMVQ_IL_SM80=0: an sm_80 card takes the shared table as before kIlRows_80 (A/B)
         if (cc[dev] == 80 && !strata::sm80_default_on(std::getenv("STRATA_MMVQ_IL_SM80"), strata::qwen_defaults_026())) cc[dev] = 81;   // =0 or STRATA_DEFAULTS=026
         if (cc[dev] == 72) cc[dev] = 70;   // Jetson Xavier (sm_72) uses the Volta (sm_70) interleaved tables
@@ -4271,16 +4299,16 @@ int il_cc() {
 int il_rows(int type, int ncols, int n_out) { return native_mmvq_il_rows_for(il_cc(), type, ncols, n_out); }
 int il_pf_table(int type, int ncols, int n_out) {
     const int cc = il_cc();
-    if ((cc != 80 && cc != 70 && cc != 1201) || ncols < 2 || ncols > 8) return 0;
+    if ((cc != 80 && cc != 70 && cc != 891 && cc != 1201) || ncols < 2 || ncols > 8) return 0;
     const int cls = n_out < 2048 ? 0 : n_out < 4096 ? 1 : n_out < 8192 ? 2 : n_out < 12288 ? 3 : 4;
     if (ncols <= 4) {
-        const IlPf* tbl = cc == 70 ? kIlPf_70 : cc == 1201 ? kIlPf_120 : kIlPf_80;
-        const size_t n = cc == 70 ? sizeof(kIlPf_70) / sizeof(IlPf) : cc == 1201 ? sizeof(kIlPf_120) / sizeof(IlPf) : sizeof(kIlPf_80) / sizeof(IlPf);
+        const IlPf* tbl = cc == 70 ? kIlPf_70 : cc == 1201 ? kIlPf_120 : cc == 891 ? kIlPf_891 : kIlPf_80;
+        const size_t n = cc == 70 ? sizeof(kIlPf_70) / sizeof(IlPf) : cc == 1201 ? sizeof(kIlPf_120) / sizeof(IlPf) : cc == 891 ? sizeof(kIlPf_891) / sizeof(IlPf) : sizeof(kIlPf_80) / sizeof(IlPf);
         for (size_t i = 0; i < n; ++i)
             if (tbl[i].type == type) return tbl[i].v[ncols - 2][cls];
     } else {
-        const IlPf58* tbl = cc == 70 ? kIlPf58_70 : cc == 1201 ? kIlPf58_120 : kIlPf58_80;
-        const size_t n = cc == 70 ? sizeof(kIlPf58_70) / sizeof(IlPf58) : cc == 1201 ? sizeof(kIlPf58_120) / sizeof(IlPf58) : sizeof(kIlPf58_80) / sizeof(IlPf58);
+        const IlPf58* tbl = cc == 70 ? kIlPf58_70 : cc == 1201 ? kIlPf58_120 : cc == 891 ? kIlPf58_891 : kIlPf58_80;
+        const size_t n = cc == 70 ? sizeof(kIlPf58_70) / sizeof(IlPf58) : cc == 1201 ? sizeof(kIlPf58_120) / sizeof(IlPf58) : cc == 891 ? sizeof(kIlPf58_891) / sizeof(IlPf58) : sizeof(kIlPf58_80) / sizeof(IlPf58);
         for (size_t i = 0; i < n; ++i)
             if (tbl[i].type == type) return tbl[i].v[ncols - 5][cls];
     }
@@ -4288,7 +4316,15 @@ int il_pf_table(int type, int ncols, int n_out) {
 }
 int g_tune_rows = 0;   // native_mmvq_il_tune (tests, benchmarks): rows a warp for every shape (0: the table)
 bool il_pf_default_on(int type, int ncols) {
-    if (g_tune_rows != 0 || il_cc() != 1201 || strata::qwen_defaults_026() || !strata::sm120_series() || !strata::nv8211_current()) return false;
+    const int cc = il_cc();
+    if (g_tune_rows != 0 || strata::qwen_defaults_026()) return false;
+    if (cc == 891) {
+        if (!il_89_opt_in()) return false;
+        for (const IlEnvRow& e : il_env_rows())
+            if (e.type == type && e.ncols == ncols) return false;
+        return true;
+    }
+    if (cc != 1201 || !strata::sm120_series() || !strata::nv8211_current()) return false;
     static const bool own120 = il_env_on("STRATA_MMVQ_IL_120");
     if (!own120) return false;
     for (const IlEnvRow& e : il_env_rows())
