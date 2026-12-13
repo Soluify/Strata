@@ -13,6 +13,10 @@ history), and whether THIS server answered the app's prompt and tool call just n
 
 from __future__ import annotations
 
+import json
+import pathlib
+import subprocess
+import sys
 import textwrap
 import threading
 import time
@@ -27,6 +31,7 @@ from strata_cli.launch.widgets import DARK, LIGHT, Glyphs
 from strata_cli.monitor import MonitorApp
 
 CONNECT = 6                                   # the index of the Connect view (the seventh)
+PROFILES = 7                                  # the index of the Profiles view (the eighth)
 
 
 def connect_palette(theme: str, color: bool):
@@ -49,6 +54,11 @@ class LaunchMonitor(MonitorApp):
         self.stop_requested = False
         self.notice = ""
         self.view_before_connect = 0
+        self.profile_index = 0
+        self.profile_rows: list[dict] = []
+        self.profile_busy = False
+        self.profile_status = ""
+        self._auto_opened_profiles = False
         self.quiet_note: str | None = None        # "New engine X is available. Press u to update." (from the last check; local file only)
         self.updating = False
         self._last_run_until = 0.0                # 0217 item 7: the paragraph about a last run that did not end normally, shown on the message rows for this long (? hides it)
@@ -154,6 +164,10 @@ class LaunchMonitor(MonitorApp):
     def connect_open(self) -> bool:
         return self.view == CONNECT
 
+    @property
+    def profiles_open(self) -> bool:
+        return self.view == PROFILES
+
     # ---- quit asks
     def action_quit(self) -> None:
         if self.closing:
@@ -183,11 +197,13 @@ class LaunchMonitor(MonitorApp):
         self._set_view(CONNECT)
 
     def _set_view(self, index: int) -> None:
-        if index != CONNECT and self.view == CONNECT:
+        if index not in (CONNECT, PROFILES) and self.view in (CONNECT, PROFILES):
             self.notice = ""
-        if index == CONNECT and self.view != CONNECT:
+        if index in (CONNECT, PROFILES) and self.view not in (CONNECT, PROFILES):
             self.view_before_connect = self.view
             self.notice = ""
+        if index == PROFILES:
+            self._reload_profiles()
         super()._set_view(index)
 
     def action_next_row(self) -> None:
@@ -195,6 +211,10 @@ class LaunchMonitor(MonitorApp):
             self.connect_index = (self.connect_index + 1) % len(harness.HARNESSES)
             self.notice = ""
             self._paint()
+        elif self.profiles_open:
+            if self.profile_rows:
+                self.profile_index = (self.profile_index + 1) % len(self.profile_rows)
+                self._paint()
         else:
             super().action_next_row()
 
@@ -203,22 +223,46 @@ class LaunchMonitor(MonitorApp):
             self.connect_index = (self.connect_index - 1) % len(harness.HARNESSES)
             self.notice = ""
             self._paint()
+        elif self.profiles_open:
+            if self.profile_rows:
+                self.profile_index = (self.profile_index - 1) % len(self.profile_rows)
+                self._paint()
         else:
             super().action_previous_row()
 
     def action_filter_clear(self) -> None:
-        if self.connect_open:
-            self._set_view(self.view_before_connect)          # Esc leaves the Connect view for the one you came from
+        if self.connect_open or self.profiles_open:
+            self._set_view(self.view_before_connect)          # Esc leaves Connect/Profiles for the view you came from
         else:
             super().action_filter_clear()
 
     def action_request_detail(self) -> None:
-        if not self.connect_open:
+        if self.profiles_open:
+            self._start_selected_profile()
+        elif not self.connect_open:
             super().action_request_detail()
 
     def on_key(self, event) -> None:
-        if event.key == "u":
+        if event.key == "u" and not self.profiles_open:
             self.action_update_engine()
+            event.stop()
+            return
+        if self.profiles_open:
+            key = event.key
+            if key in ("j",):
+                self.action_next_row()
+            elif key in ("k",):
+                self.action_previous_row()
+            elif key == "s":
+                self._start_selected_profile()
+            elif key == "x":
+                self._stop_active_profile()
+            elif key == "r":
+                self._reload_profiles()
+                self.profile_status = "Refreshed profile list."
+                self._paint()
+            else:
+                return
             event.stop()
             return
         if not self.connect_open:
@@ -303,22 +347,36 @@ class LaunchMonitor(MonitorApp):
 
     # ---- painting
     def _paint(self, size=None) -> None:
+        if (not self.profiles_open and not self.connect_open and not self._auto_opened_profiles
+                and not self.profile_busy and self.connection_state == "disconnected"):
+            self._auto_opened_profiles = True
+            self._reload_profiles()
+            self.view = PROFILES
+            self.profile_status = "No server running. Select a profile and press Enter or s to start."
+        if self.profiles_open:
+            size = self.screen.size if size is None else size
+            width = max(30, size.width - 2)
+            self.query_one("#content", Static).update(self.profiles_text(width, size.height - 2))
+            pal = connect_palette(self.theme_choice, self.color_choice != "never")
+            idle = ("Enter/s start or switch  x stop running  r refresh  Esc back  " if width >= 92 else "Enter/s start  x stop  r refresh  Esc back  ") + \
+                   f"{nav.keys(True)} views  q quit"
+            msg = self.profile_status or idle
+            mute = pal.mute if pal else ""
+            style = (pal.bad if pal else "bold") if msg.startswith("!") else ((pal.warn if pal else "bold") if self.profile_busy else mute)
+            self.query_one("#message", Static).update(Text(msg, style=style, no_wrap=False))
+            self.query_one("#message", Static).styles.height = 2 if len(msg) > width else 1
+            return
         if not self.connect_open:
             super()._paint(size)
-            lan_url = self.info.get("lan_url")
-            if (self.ask_quit or lan_url) and not self.error and not self.selection_notice and self.connection_state == "connected" and not self.frozen and not self._help_open():
+            if not self.error and not self.selection_notice and self.connection_state == "connected" and not self.frozen and not self._help_open():
                 try:
-                    msg = "Read only  |  q asks: keep serving or stop  |  7 connect an app"
                     width = (size or self.screen.size).width
-                    if width < 78:
-                        msg = "q asks: keep serving or stop  |  7 connect"
-                    if self.quiet_note and self.ask_quit:        # a newer engine: the one quiet line replaces the hints it has no room beside
-                        msg = self.quiet_note + ("  |  q asks: keep serving or stop" if width >= 110 else "")
-                    elif lan_url:
-                        msg = f"LAN {lan_url}  |  7 Connect"
-                        if self.ask_quit and width >= 78:
-                            msg += "  |  q asks: keep serving or stop"
-                        msg = self.fit(msg, width)
+                    if self.ask_quit:
+                        msg = "q asks: keep serving or stop  |  7 connect  |  8/p profiles" if width >= 78 else "q quit  |  7 connect  |  p profiles"
+                    else:
+                        msg = "p / 8 profiles (start/stop/switch)  |  7 connect  |  q detach" if width >= 78 else "p profiles  |  7 connect  |  q detach"
+                    if self.quiet_note:
+                        msg = self.quiet_note + ("  |  p profiles" if width >= 100 else "")
                     self.query_one("#message", Static).update(msg)
                 except Exception:                            # noqa: BLE001
                     pass
@@ -392,10 +450,8 @@ class LaunchMonitor(MonitorApp):
             t.append("(k hide)" if self.show_key else "(k show)", style=mute)
             t.append("\n")
             t.append(self.fit(f"     Claude Code and other Anthropic apps use {self.info['url']} (no /v1)", width) + "\n", style=mute)
-        for u in self.info.get("urls", []):
-            if u != self.info["url"]:
-                label = "Also " if compact else "     also reachable at "
-                t.append(self.fit(f"{label}{u}/v1", width) + "\n", style=mute)
+            for u in self.info.get("urls", [])[1:]:
+                t.append(self.fit(f"     also reachable at {u}/v1", width) + "\n", style=mute)
         # columns by width: App | Works with | Vendor tested | This server (the narrow ones drop "Works with", then "Vendor tested")
         show_speaks, show_tested = width >= 80, width >= 57
         cols = [("App", 17)] + ([("Works with", 18)] if show_speaks else []) + ([("Vendor tested", 24)] if show_tested else []) + [("This server", 0)]
@@ -451,4 +507,177 @@ class LaunchMonitor(MonitorApp):
         if isinstance(res, list):
             for c, ln in zip(res, res_lines):
                 t.append(self.fit(ln, width) + "\n", style=accent if c.ok else bad_style)
+        return t
+
+    # ---- Profiles view (start, stop, switch profiles right from strata monitor)
+    def _strata_cmd(self) -> list[str]:
+        strata_py = pathlib.Path(__file__).resolve().parents[2] / "strata.py"
+        return [sys.executable, str(strata_py)]
+
+    def _reload_profiles(self) -> None:
+        rows: list[dict] = []
+        active_map: dict[str, str] = {}
+        try:
+            from strata_control import profiles as sc_profiles, runtime as sc_runtime
+            for inst in sc_runtime.active_managed_instances() or []:
+                pid = str(inst.get("profile") or "")
+                if pid:
+                    active_map[pid] = str(inst.get("state") or "running")
+            for item in sc_profiles.list_profiles() or []:
+                pid = str(item.get("id") or "")
+                if not pid:
+                    continue
+                src = str(item.get("source_config") or "")
+                title, parallel, vision_gpu, port = pid, 1, False, 8080
+                if src and pathlib.Path(src).is_file():
+                    try:
+                        cfg = json.loads(pathlib.Path(src).read_text(errors="replace"))
+                        title = str(cfg.get("shape_title") or cfg.get("model_name") or pid)
+                        parallel = int(cfg.get("parallel") or 1)
+                        vision_gpu = bool((cfg.get("vision") or {}).get("gpu"))
+                        port = int(cfg.get("port") or 8080)
+                    except Exception:                        # noqa: BLE001
+                        pass
+                rows.append({
+                    "id": pid,
+                    "state": active_map.get(pid, "stopped"),
+                    "running": pid in active_map,
+                    "title": title,
+                    "parallel": parallel,
+                    "vision": "GPU" if vision_gpu else "CPU",
+                    "port": port,
+                    "config": src,
+                })
+        except Exception as exc:                             # noqa: BLE001
+            self.profile_status = f"! Could not read profiles: {exc}"
+        rows.sort(key=lambda r: (0 if r["running"] else 1, 0 if r["id"].startswith("qwen4") else 1, r["id"]))
+        self.profile_rows = rows
+        if self.profile_rows:
+            self.profile_index = max(0, min(self.profile_index, len(self.profile_rows) - 1))
+
+    def _profile_msg_from_thread(self, text: str, *, busy: bool | None = None, reload_list: bool = False, switch_overview: bool = False) -> None:
+        def apply() -> None:
+            if busy is not None:
+                self.profile_busy = busy
+            self.profile_status = text
+            if reload_list:
+                self._reload_profiles()
+            if switch_overview:
+                self.next_poll_at = 0.0
+                self._auto_opened_profiles = True
+                self._set_view(0)
+            else:
+                self._paint()
+        try:
+            self.call_from_thread(apply)
+        except Exception:                                    # noqa: BLE001
+            pass
+
+    def _run_strata_runtime(self, *args: str) -> tuple[bool, str]:
+        try:
+            res = subprocess.run(self._strata_cmd() + ["runtime", *args], capture_output=True, text=True, timeout=180)
+            out = ((res.stdout or "") + "\n" + (res.stderr or "")).strip().splitlines()
+            tail = out[-1] if out else f"exit {res.returncode}"
+            return res.returncode == 0, tail
+        except Exception as exc:                             # noqa: BLE001
+            return False, str(exc)
+
+    def _start_selected_profile(self) -> None:
+        if self.profile_busy or not self.profile_rows:
+            return
+        target = self.profile_rows[self.profile_index % len(self.profile_rows)]
+        target_id = target["id"]
+        running_ids = [r["id"] for r in self.profile_rows if r["running"]]
+        self.profile_busy = True
+        self.profile_status = f"Switching to {target_id}..."
+        self._paint()
+
+        def work() -> None:
+            for rid in running_ids:
+                self._profile_msg_from_thread(f"Stopping {rid}...", busy=True)
+                self._run_strata_runtime("stop", "--profile", rid)
+            self._profile_msg_from_thread(f"Starting {target_id} (loading weights & warming graphs)...", busy=True, reload_list=True)
+            ok, msg = self._run_strata_runtime("start", "--profile", target_id)
+            if ok:
+                self._profile_msg_from_thread(f"Ready: {target_id}", busy=False, reload_list=True, switch_overview=True)
+            else:
+                self._profile_msg_from_thread(f"! Failed to start {target_id}: {msg}", busy=False, reload_list=True)
+
+        threading.Thread(target=work, name="strata-profile-start", daemon=True).start()
+
+    def _stop_active_profile(self) -> None:
+        if self.profile_busy:
+            return
+        running_ids = [r["id"] for r in self.profile_rows if r["running"]]
+        if not running_ids:
+            self.profile_status = "No profile is currently running."
+            self._paint()
+            return
+        self.profile_busy = True
+        self.profile_status = f"Stopping {', '.join(running_ids)}..."
+        self._paint()
+
+        def work() -> None:
+            errs = []
+            for rid in running_ids:
+                ok, msg = self._run_strata_runtime("stop", "--profile", rid)
+                if not ok:
+                    errs.append(f"{rid}: {msg}")
+            if errs:
+                self._profile_msg_from_thread("! Stop error: " + "; ".join(errs), busy=False, reload_list=True)
+            else:
+                self._profile_msg_from_thread(f"Stopped {', '.join(running_ids)} (VRAM freed).", busy=False, reload_list=True)
+
+        threading.Thread(target=work, name="strata-profile-stop", daemon=True).start()
+
+    def profiles_text(self, width: int, height: int | None = None) -> Text:
+        g = self.glyphs
+        height = max(8, height if height is not None else self.screen.size.height)
+        pal = connect_palette(self.theme_choice, self.color_choice != "never")
+        accent = pal.accent if pal else ""
+        mute = pal.mute if pal else "dim"
+        warn_style = pal.warn if pal else "bold"
+        sel_bg = f" on {pal.sel}" if pal else " reverse"
+        bold_accent = f"bold {accent}".strip()
+        state = {"connected": "[LIVE]", "stale": "[STALE]", "connecting": "[CONNECTING]", "disconnected": "[STOPPED]",
+                 "auth_required": "[AUTH REQUIRED]"}.get(self.connection_state, "[LIVE]")
+        t = Text(no_wrap=True, overflow="crop")
+        head = f"STRATA  Profiles   {self.info['url']}"
+        if len(head) + len(state) + 2 <= width:
+            t.append(head, style=bold_accent)
+            t.append(" " * max(2, width - len(head) - len(state)) + state + "\n", style=bold_accent if state == "[LIVE]" else warn_style)
+        else:
+            t.append(self.fit(head, width) + "\n", style=bold_accent)
+        t.append_text(nav.styled(PROFILES, width, True, accent=accent, color=pal is not None))
+        t.append("\n")
+        t.append(g.rule * min(width, 100) + "\n", style=mute)
+        if not self.profile_rows:
+            self._reload_profiles()
+        t.append("Profiles  ", style=bold_accent)
+        t.append("Enter / s = start or switch   x = stop running   r = refresh\n\n", style=mute)
+        if not self.profile_rows:
+            t.append("  No profiles found in ~/.config/strata/profiles.\n", style=warn_style)
+            return t
+        show_title = width >= 72
+        hdr = "   " + "Profile".ljust(24) + "Status".ljust(11) + "Slots".ljust(7) + "Vis".ljust(5) + ("Title" if show_title else "")
+        t.append(self.fit(hdr, width) + "\n", style="bold")
+        max_rows = max(4, height - 10)
+        start_i = max(0, min(self.profile_index - max_rows // 2, max(0, len(self.profile_rows) - max_rows)))
+        visible = self.profile_rows[start_i:start_i + max_rows]
+        for offset, row in enumerate(visible):
+            idx = start_i + offset
+            sel = idx == self.profile_index
+            st_lbl = "RUNNING" if row["running"] else "stopped"
+            line = "  " + (g.cursor + " " if sel else "  ")
+            line += row["id"][:23].ljust(24)
+            line += st_lbl.ljust(11)
+            line += f"p={row['parallel']}".ljust(7)
+            line += row["vision"].ljust(5)
+            if show_title:
+                line += row["title"]
+            style = f"{bold_accent}{sel_bg}".strip() if sel else (bold_accent if row["running"] else "")
+            t.append(self.fit(line, width - 1).ljust(width - 1) + "\n", style=style)
+        cur = self.profile_rows[self.profile_index % len(self.profile_rows)]
+        t.append("\n")
+        t.append(self.fit(f"  Selected: {cur['id']}  |  port :{cur['port']}  |  {cur['config']}", width) + "\n", style=mute)
         return t

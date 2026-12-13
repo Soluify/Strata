@@ -103,6 +103,8 @@ class MonitorApp(App):
         Binding("question_mark", "help", "Help"), Binding("f1", "help", "Help", show=False),
         Binding("b", "browser", "Open in browser", show=False),
         Binding("7", "view_6", "Connect view", show=False),
+        Binding("8", "view_7", "Profiles view", show=False),
+        Binding("p", "view_7", "Profiles view", show=False),
     ]
 
     def __init__(self, endpoint: Endpoint, snapshot: dict | None, *, interval: float = 1.0,
@@ -588,3 +590,7 @@ class MonitorApp(App):
     def action_view_6(self) -> None:
         if self.connect_enabled:
             self._set_view(6)
+
+    def action_view_7(self) -> None:
+        if self.connect_enabled:
+            self._set_view(7)
