@@ -2983,6 +2983,15 @@ static int df2_q8_auto(int rows) {
             // <=3072: v24 (1w x 1r u2, 0 spill), >3072: v26 (1w x 1r u8, 0 spill; eliminates 12288-row cliff).
             return rows <= 3072 ? 24 : 26;
         }
+        int maj = 0, mnr = 0;
+        if (cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
+            cudaDeviceGetAttribute(&mnr, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess &&
+            maj == 8 && mnr == 9) {
+            // Measured RTX 4090 (sm_89) bitwise winners via dflash2_gemm_bench:
+            // <=1024: v20 (akp 4.7us, sel 3.3us), <=3072: v24 (down 24.4us, o 14.6us),
+            // <=6144: v20 (qkv 19.9us vs 22.7us), >6144: v15 (gate+up 45.6us, fc 38.6us).
+            return rows <= 1024 ? 20 : rows <= 3072 ? 24 : rows <= 6144 ? 20 : 15;
+        }
     }
 #endif
     return rows <= 1024  ? 20
